@@ -5,9 +5,9 @@ bool TestSingleParticleInteraction() {
 	Detector detector(1, 1, 1);
 
 	Particle particle = {
-		.direction = ROOT::Math::XYZVector(0.0, 1.0, 0.0),
-		.origin = ROOT::Math::XYZPoint(0.5, -2.0, 0.5),
-		.originTime = 0,
+		.direction = ROOT::Math::XYZVector(0.0, 0.0, -0.4),
+		.origin = ROOT::Math::XYZPoint(0.5, 0.4, 2.0),
+		.originTime = 0_s,
 	};
 
 	std::optional<Hit> hit = detector.GetHit(particle);

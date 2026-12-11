@@ -4,6 +4,12 @@
 #include <limits>
 #include <vector>
 
+#include "Math/VectorUtil.h"
+
+#include "units/area.h"
+#include "units/length.h"
+#include "units/volume.h"
+
 #include "Constants.hh"
 
 static inline int getIndex(size_t totalX, size_t totalY, size_t totalZ, int x,
@@ -16,10 +22,9 @@ static inline int getIndex(size_t totalX, size_t totalY, size_t totalZ, int x,
 }
 
 // Calculates the time where the particle passes closest to a detector
-static inline double 
-getDomApproach(ROOT::Math::XYZVector particleDirection,
-               ROOT::Math::XYZPoint particleOrigin,
-               ROOT::Math::XYZPoint detectorLocation) {
+static inline double getDomApproach(ROOT::Math::XYZVector particleDirection,
+                                    ROOT::Math::XYZPoint particleOrigin,
+                                    ROOT::Math::XYZPoint detectorLocation) {
   return (particleDirection.X() * (detectorLocation.X() - particleOrigin.X()) +
           particleDirection.Y() * (detectorLocation.Y() - particleOrigin.Y()) +
           particleDirection.Z() * (detectorLocation.Z() - particleOrigin.Z())) /
@@ -28,50 +33,68 @@ getDomApproach(ROOT::Math::XYZVector particleDirection,
           std::pow(particleDirection.Z(), 2.0));
 }
 
-static nanoseconds_t
+static seconds<double>
 getSphereIntersection(ROOT::Math::XYZVector particleDirection,
                       ROOT::Math::XYZPoint particleOrigin,
-                      ROOT::Math::XYZPoint detectorLocation, double radius) {
-  double a = particleDirection.Mag2();
-  double b = ROOT::Math::XYZVector(2.0 * (particleOrigin - detectorLocation))
-                 .Dot(particleDirection);
-  double c = (particleOrigin - detectorLocation).Mag2() - std::pow(radius, 2.0);
+                      ROOT::Math::XYZPoint detectorLocation,
+                      meters<double> radius) {
+  auto a = particleDirection.Mag2() * pow<2>(1.0_mps);
+  auto b = ROOT::Math::XYZVector((particleOrigin - detectorLocation) * 2.0)
+               .Dot(particleDirection) *
+           1.0_m * 1.0_mps;
+  auto c =
+      pow<2>((particleOrigin - detectorLocation).R() * 1.0_m) - pow<2>(radius);
 
-  double discriminant = std::pow(b, 2.0) - 4.0 * a * c;
+  auto test = (particleOrigin - detectorLocation);
 
-  if (discriminant < 0) {
-    return (nanoseconds_t)-1.0;
+  auto discriminant = pow<2>(b) - 4.0 * a * c;
+
+  if (discriminant.raw() < 0) {
+    return -1.0_s;
   }
 
-  double result1 = (-b + std::sqrt(discriminant)) / (2.0 * a);
-  double result2 = (-b - std::sqrt(discriminant)) / (2.0 * a);
+  seconds<double> result1 = (-b + sqrt(discriminant)) / (2.0 * a);
+  seconds<double> result2 = (-b - sqrt(discriminant)) / (2.0 * a);
 
-  if (result1 > 0.0 && result2 > 0.0) {
+  if (result1.raw() > 0.0 && result2.raw() > 0.0) {
     return std::min(result1, result2);
-  } else if (result1 > 0) {
+  } else if (result1.raw() > 0) {
     return result1;
   } else {
     return result2;
   }
 }
 
+static inline int getPMTIndex(ROOT::Math::XYZPoint domIntersection,
+                              OpticalModule module) {
+  ROOT::Math::XYZVector domVector =
+      module.rotation.Inverse() * (domIntersection - module.position);
+
+  double azimuth = ROOT::Math::VectorUtil::Phi_0_2pi(domVector.Phi());
+  double elevation = ROOT::Math::VectorUtil::Phi_0_2pi(domVector.Theta());
+
+  int j = azimuth / Constants::kAngularResolution.raw();
+  int i = elevation / Constants::kAngularResolution.raw();
+
+  return i * Constants::kDetectorsPerAzimuth + j;
+}
+
 static inline ROOT::Math::XYZVector getCenterVector(int pmtIndex,
                                                     OpticalModule module) {
-  double azimuth =
-      (pmtIndex % Constants::kDetectorsPerAxis) *
-          Constants::kAngularResolution +
-      Constants::kAngularResolution /
-          2.0; // You have to add half of the angular resolution to offset from
-               // the bottom left corner to the center of the pmt
+  int j = pmtIndex % Constants::kDetectorsPerAzimuth;
+  int i = (pmtIndex / Constants::kDetectorsPerAzimuth);
 
-  double elevation =
-      (int)((double)pmtIndex / (double)Constants::kDetectorsPerAxis) +
-      Constants::kAngularResolution / 2.0;
+  auto azimuth =
+      j * Constants::kAngularResolution + (Constants::kAngularResolution / 2.0);
 
-  ROOT::Math::Polar3DVector vec(Constants::kOpticalModuleRadius, azimuth,
-                                elevation);
+  auto polar =
+      i * Constants::kAngularResolution + (Constants::kAngularResolution / 2.0);
 
-  return ROOT::Math::XYZVector(module.rotation * vec);
+  std::cout << "After calculation at " << pmtIndex << " azimuth " << azimuth << ", polar "
+            << polar << std::endl;
+
+  return ROOT::Math::XYZVector(ROOT::Math::Polar3DVector(
+      Constants::kOpticalModuleRadius.raw(), polar.raw(), azimuth.raw()));
 }
 
 Detector::Detector(size_t detectorsX, size_t detectorsY, size_t detectorsZ)
@@ -81,16 +104,17 @@ Detector::Detector(size_t detectorsX, size_t detectorsY, size_t detectorsZ)
     for (int y = 0; y < m_detectorsY; y++) {
       for (int z = 0; z < m_detectorsZ; z++) {
         ROOT::Math::XYZPoint center(
-            (double)x * Constants::kOpticalModuleSpacing +
-                Constants::kOpticalModuleSpacing / 2.0,
-            (double)y * Constants::kOpticalModuleSpacing +
-                Constants::kOpticalModuleSpacing / 2.0,
-            (double)z * Constants::kOpticalModuleSpacing +
-                Constants::kOpticalModuleSpacing / 2.0);
+            (double)x * Constants::kOpticalModuleSpacing.raw() +
+                Constants::kOpticalModuleSpacing.raw() / 2.0,
+            (double)y * Constants::kOpticalModuleSpacing.raw() +
+                Constants::kOpticalModuleSpacing.raw() / 2.0,
+            (double)z * Constants::kOpticalModuleSpacing.raw() +
+                Constants::kOpticalModuleSpacing.raw() / 2.0);
 
-        m_modules.push_back({.position = center,
-                             .center = center,
-                             .rotation = ROOT::Math::Rotation3D()});
+        m_modules.push_back(
+            (OpticalModule){.position = center,
+                            .center = center,
+                            .rotation = ROOT::Math::Rotation3D()});
       }
     }
   }
@@ -181,31 +205,38 @@ std::optional<Hit> Detector::GetHit(const Particle &particle) {
 
     ROOT::Math::XYZPoint closestIntersection =
         approachTime * particle.direction + particle.origin;
-    double distance = std::sqrt((closestIntersection - module.position).Mag2());
+    auto distance =
+        sqrt((closestIntersection - module.position).Mag2() * 1.0_m2);
 
-	std::cout << "Closest distance to center is " << distance << "m." << std::endl;
-	std::cout << "Approach location " << closestIntersection << std::endl;
+    std::cout << "Closest distance to center is " << distance << "."
+              << std::endl;
+    std::cout << "Approach location " << closestIntersection << std::endl;
 
     if (distance < Constants::kOpticalModuleRadius) {
-      nanoseconds_t travelTime = getSphereIntersection(
+      seconds<double> travelTime = getSphereIntersection(
           particle.direction, particle.origin, module.position,
           Constants::kOpticalModuleRadius);
 
       ROOT::Math::XYZPoint domIntersection =
-          travelTime * particle.direction + particle.origin;
+          travelTime.raw() * particle.direction + particle.origin;
 
-      ROOT::Math::XYZVector sphereLocation =
-          module.rotation.Inverse() * (domIntersection - module.center);
+      std::cout << "DOM Intersection location relative to DOM "
+                << (domIntersection - module.position) << std::endl;
 
-      int pmtIndex =
-          (int)(sphereLocation.Phi() / Constants::kAngularResolution) +
-          (int)(sphereLocation.Theta() / Constants::kAngularResolution) *
-              Constants::kDetectorsPerAxis;
+      int pmtIndex = getPMTIndex(domIntersection, module);
 
       ROOT::Math::XYZVector centerVector = getCenterVector(pmtIndex, module);
 
-      if (centerVector.Dot(particle.direction) /
-              (centerVector.R() * -particle.direction.R()) >=
+      std::cout << "Center Vector: " << centerVector << ", PMT Vector "
+                << particle.direction << std::endl;
+
+      std::cout << "Adjusted dot product "
+                << centerVector.Dot(-particle.direction) /
+                       (centerVector.R() * particle.direction.R())
+                << std::endl;
+
+      if (centerVector.Dot(-particle.direction) /
+              (centerVector.R() * particle.direction.R()) >=
           Constants::kCosineThreshold) {
         hits.push_back({
             .time = particle.originTime + travelTime,

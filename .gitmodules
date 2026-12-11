@@ -1,0 +1,3 @@
+[submodule "detector/units"]
+	path = detector/units
+	url = git@github.com:nholthaus/units.git
