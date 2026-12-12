@@ -90,9 +90,6 @@ static inline ROOT::Math::XYZVector getCenterVector(int pmtIndex,
   auto polar =
       i * Constants::kAngularResolution + (Constants::kAngularResolution / 2.0);
 
-  std::cout << "After calculation at " << pmtIndex << " azimuth " << azimuth << ", polar "
-            << polar << std::endl;
-
   return ROOT::Math::XYZVector(ROOT::Math::Polar3DVector(
       Constants::kOpticalModuleRadius.raw(), polar.raw(), azimuth.raw()));
 }
@@ -197,9 +194,6 @@ std::optional<Hit> Detector::GetHit(const Particle &particle) {
     double approachTime =
         getDomApproach(particle.direction, particle.origin, module.position);
 
-    std::cout << "Closest approach of particle to module " << index << " is at "
-              << approachTime << "ns." << std::endl;
-
     if (approachTime < 0)
       continue;
 
@@ -207,10 +201,6 @@ std::optional<Hit> Detector::GetHit(const Particle &particle) {
         approachTime * particle.direction + particle.origin;
     auto distance =
         sqrt((closestIntersection - module.position).Mag2() * 1.0_m2);
-
-    std::cout << "Closest distance to center is " << distance << "."
-              << std::endl;
-    std::cout << "Approach location " << closestIntersection << std::endl;
 
     if (distance < Constants::kOpticalModuleRadius) {
       seconds<double> travelTime = getSphereIntersection(
@@ -220,20 +210,9 @@ std::optional<Hit> Detector::GetHit(const Particle &particle) {
       ROOT::Math::XYZPoint domIntersection =
           travelTime.raw() * particle.direction + particle.origin;
 
-      std::cout << "DOM Intersection location relative to DOM "
-                << (domIntersection - module.position) << std::endl;
-
       int pmtIndex = getPMTIndex(domIntersection, module);
 
       ROOT::Math::XYZVector centerVector = getCenterVector(pmtIndex, module);
-
-      std::cout << "Center Vector: " << centerVector << ", PMT Vector "
-                << particle.direction << std::endl;
-
-      std::cout << "Adjusted dot product "
-                << centerVector.Dot(-particle.direction) /
-                       (centerVector.R() * particle.direction.R())
-                << std::endl;
 
       if (centerVector.Dot(-particle.direction) /
               (centerVector.R() * particle.direction.R()) >=
