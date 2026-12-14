@@ -2,6 +2,9 @@
 
 #include "OpticalModule.hh"
 
+#include "Math/GenVector/AxisAngle.h"
+#include "Math/Vector3D.h"
+
 bool TestSingleParticleInteraction() {
 
   Detector detector(1, 1, 1);
@@ -54,4 +57,11 @@ bool TestParticleMultiDetector() {
   return true;
 }
 
-int main() { std::cout << TestParticleMultiDetector() << std::endl; }
+int main() { 
+	std::cout << TestParticleMultiDetector() << std::endl; 
+
+	ROOT::Math::XYZVector vec(0.0, 1.0, 0.0);
+	ROOT::Math::AxisAngle axis(ROOT::Math::XYZVector(1.0, 1.0, 0.0), 0.0);
+
+	std::cout << "Transformed vector " << axis * vec << std::endl;
+}

@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <limits>
 #include <vector>
+#include <ctime>
 
+#include "Math/GenVector/AxisAngle.h"
 #include "Math/VectorUtil.h"
 
 #include "units/area.h"
@@ -79,6 +81,26 @@ static inline int getPMTIndex(ROOT::Math::XYZPoint domIntersection,
   return i * Constants::kDetectorsPerAzimuth + j;
 }
 
+// Returns a unit vector vector perpendicular to the provided vector
+static ROOT::Math::XYZVector
+generatePerpendicular(ROOT::Math::XYZVector vector) {
+  ROOT::Math::XYZVector unit = vector.Unit();
+
+  if (unit.X() == 0) {
+    return ROOT::Math::XYZVector(1.0, 0.0, 0.0);
+  } else if (unit.Y() == 0) {
+    return ROOT::Math::XYZVector(0.0, 1.0, 0.0);
+  } else if (unit.Z() == 0) {
+    return ROOT::Math::XYZVector(0.0, 0.0, 1.0);
+  }
+
+  double x = 1.0;
+  double y = 1.0;
+  double z = (-unit.X() * x - unit.Y() * y) / unit.Z();
+
+  return ROOT::Math::XYZVector(x, y, z).Unit();
+}
+
 static inline ROOT::Math::XYZVector getCenterVector(int pmtIndex,
                                                     OpticalModule module) {
   int j = pmtIndex % Constants::kDetectorsPerAzimuth;
@@ -97,6 +119,10 @@ static inline ROOT::Math::XYZVector getCenterVector(int pmtIndex,
 Detector::Detector(size_t detectorsX, size_t detectorsY, size_t detectorsZ)
     : m_detectorsX{detectorsX}, m_detectorsY{detectorsY},
       m_detectorsZ{detectorsZ} {
+
+  std::cout << "Detector's Optical Module Positions:" << std::endl;
+
+  int i = 0;
   for (int x = 0; x < m_detectorsX; x++) {
     for (int y = 0; y < m_detectorsY; y++) {
       for (int z = 0; z < m_detectorsZ; z++) {
@@ -108,6 +134,11 @@ Detector::Detector(size_t detectorsX, size_t detectorsY, size_t detectorsZ)
             (double)z * Constants::kOpticalModuleSpacing.raw() +
                 Constants::kOpticalModuleSpacing.raw() / 2.0);
 
+        if (i < Constants::kMaxPrintDetectorPositions) {
+          std::cout << "    Module " << i << " Center: " << center << std::endl;
+        }
+        i += 1;
+
         m_modules.push_back(
             (OpticalModule){.position = center,
                             .center = center,
@@ -116,13 +147,9 @@ Detector::Detector(size_t detectorsX, size_t detectorsY, size_t detectorsZ)
     }
   }
 
-  std::cout << "Detector's Optical Module Positions:" << std::endl;
-  int i = 0;
-  for (auto &module : m_modules) {
-    std::cout << "	Module " << i << " X: " << module.position.X()
-              << ", Y: " << module.position.Y()
-              << ", Z: " << module.position.Z() << std::endl;
-    i++;
+  if (i >= Constants::kMaxPrintDetectorPositions) {
+    std::cout << "    ... (" << (i - Constants::kMaxPrintDetectorPositions) + 1
+              << " detector positions not shown)" << std::endl;
   }
 }
 
@@ -236,4 +263,31 @@ std::optional<Hit> Detector::GetHit(const Particle &particle) {
                            [](const Hit &left, const Hit &right) -> bool {
                              return left.time < right.time;
                            });
+}
+
+std::vector<Hit> Detector::Run(double noiseRate,
+                               const std::vector<Particle> &hits,
+                               seconds<double> duration) {
+  for (Particle particle : hits) {
+    for (seconds<double> t = particle.originTime + Constants::kTickLength;
+         t - particle.originTime <=
+         particle.originTime + Constants::kMaxParticleSimulationTime;
+         t += Constants::kTickLength) {
+
+      for (double i = 0.0;
+           i < (Constants::kPhotonEmissionRate / Constants::kTickLength).raw();
+           i++) {
+      }
+    }
+  }
+}
+
+ROOT::Math::XYZVector getPhotonVector(ROOT::Math::XYZVector muonTrack,
+                                      radians<double> angle) {
+
+  ROOT::Math::XYZVector zUnit =
+      muonTrack.Unit(); // Rotation3d will place the direction of the muon in
+                        // the positive z axis
+
+  ROOT::Math::XYVector xUnit2d(1.0, 0.0);
 }

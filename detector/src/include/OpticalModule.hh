@@ -9,6 +9,7 @@
 #include "Math/Rotation3D.h"
 #include "Math/Vector3D.h"
 
+#include "units/angle.h"
 #include "units/time.h"
 #include "units/velocity.h"
 
@@ -23,8 +24,8 @@ enum class Axis {
 
 typedef struct {
   ROOT::Math::XYZPoint position; // Absolute position
-  ROOT::Math::XYZPoint center; // Center of region that the PMT occupies. Used
-                                // for calculating random position
+  ROOT::Math::XYZPoint center;   // Center of region that the PMT occupies. Used
+                                 // for calculating random position
   ROOT::Math::Rotation3D rotation;
 } OpticalModule;
 
@@ -57,14 +58,20 @@ public:
 
   // Runs the simulation with the parameters provided.
   // 'noiseRate` is the rate of noise per PMT in khz
-  // `hits` is the information of every particle you want to be simulated
-  void Run(double noiseRate,
-           std::vector<std::pair<nanoseconds<double>, Particle>> hits);
+  // `hits` is the information of a muon. This simulation only simulates muons
+  std::vector<Hit> Run(double noiseRate, const std::vector<Particle> &hits,
+                       seconds<double> duration);
 
+  // Only use this function for testing. The particle is assumed to be a photon,
+  // not a muon like in the `Run()` method
   std::optional<Hit> GetHit(const Particle &particle);
 
 private:
   OpticalModulePlane getPlane(Axis axis, int index);
+
+  // Returns a vector at 43deg up from the track with an azimuth of angle
+  ROOT::Math::XYZVector getPhotonVector(ROOT::Math::XYZVector muonTrack,
+                                        radians<double> angle);
 
   size_t m_detectorsX;
   size_t m_detectorsY;
