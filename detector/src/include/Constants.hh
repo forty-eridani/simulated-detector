@@ -33,4 +33,8 @@ constexpr auto kPhotonEmissionRate =
     10000 / 1.0_ns; // Can emit 10,000 photos per nanosecond
 constexpr seconds<double> kMaxParticleSimulationTime =
     2_us; // The time in which a muon will be simulated starting from the origin
+constexpr degrees<double> kCherenkovAngle = 43_deg;
+const meters_per_second<double> kParallelComponent = kWaterLightSpeed * cos(kCherenkovAngle);
+const meters_per_second<double> kPerpendicularComponent = kWaterLightSpeed * sin(kCherenkovAngle);
+constexpr int kMuonPhotonAngleCount = 1000;
 }; // namespace Constants

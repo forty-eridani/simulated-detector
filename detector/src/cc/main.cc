@@ -5,6 +5,8 @@
 #include "Math/GenVector/AxisAngle.h"
 #include "Math/Vector3D.h"
 
+#include "Constants.hh"
+
 bool TestSingleParticleInteraction() {
 
   Detector detector(1, 1, 1);
@@ -57,11 +59,56 @@ bool TestParticleMultiDetector() {
   return true;
 }
 
+bool TestMuon() {
+  Detector detector = Detector(10, 10, 10);
+
+  Particle particle = {
+      .direction = ROOT::Math::XYZVector(0.0, 0.05, 0.4),
+      .origin = ROOT::Math::XYZPoint(0.5, 0.4, -2.0),
+      .originTime = 0_s,
+      .endTime = 1_us,
+  };
+
+  auto start = std::chrono::steady_clock::now();
+
+  std::vector<Hit> hits = detector.Run(0.0, {particle}, 1_s);
+
+  auto end = std::chrono::steady_clock::now();
+
+  if (hits.empty()) {
+    return false;
+  }
+
+  std::cout << "Took " << end - start << " to calculate all hits." << std::endl;
+  std::cout << "Hits calculated " << hits.size()
+            << std::endl;
+
+  return true;
+
+}
+
+void RunTest() {
+	Detector detector(1, 1, 1);
+
+	ROOT::Math::XYZVector direction(-1, 0, 0);
+	direction = direction * (Constants::kVacuumLightSpeed.raw() / direction.R());
+
+	std::vector<Particle> particles = {{
+		.direction = direction,
+		.origin = ROOT::Math::XYZPoint(0, 0, 0),
+		.originTime = 0_s,
+		.endTime = 2_us,
+	}};
+
+	auto start = std::chrono::system_clock::now();
+
+	auto hits = detector.Run(1.0, particles, 10_s);
+
+	auto end = std::chrono::system_clock::now();
+
+	std::cout << "Generated " << hits.size() << " hits in " << end - start << std::endl;
+}
+
 int main() { 
-	std::cout << TestParticleMultiDetector() << std::endl; 
-
-	ROOT::Math::XYZVector vec(0.0, 1.0, 0.0);
-	ROOT::Math::AxisAngle axis(ROOT::Math::XYZVector(1.0, 1.0, 0.0), 0.0);
-
-	std::cout << "Transformed vector " << axis * vec << std::endl;
+	std::cout << TestMuon() << std::endl; 
 }

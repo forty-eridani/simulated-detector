@@ -1,12 +1,13 @@
 #include "OpticalModule.hh"
 
 #include <algorithm>
+#include <ctime>
 #include <limits>
 #include <vector>
-#include <ctime>
 
 #include "Math/GenVector/AxisAngle.h"
 #include "Math/VectorUtil.h"
+#include "ROOT/TThreadExecutor.hxx"
 
 #include "units/area.h"
 #include "units/length.h"
@@ -118,7 +119,7 @@ static inline ROOT::Math::XYZVector getCenterVector(int pmtIndex,
 
 Detector::Detector(size_t detectorsX, size_t detectorsY, size_t detectorsZ)
     : m_detectorsX{detectorsX}, m_detectorsY{detectorsY},
-      m_detectorsZ{detectorsZ} {
+      m_detectorsZ{detectorsZ}, m_randomGenerator{m_randomDevice()} {
 
   std::cout << "Detector's Optical Module Positions:" << std::endl;
 
@@ -217,6 +218,7 @@ OpticalModulePlane Detector::getPlane(Axis axis, int planeIndex) {
 std::optional<Hit> Detector::GetHit(const Particle &particle) {
   std::vector<Hit> hits;
   int index = 0;
+
   for (OpticalModule &module : m_modules) {
     double approachTime =
         getDomApproach(particle.direction, particle.origin, module.position);
@@ -265,29 +267,134 @@ std::optional<Hit> Detector::GetHit(const Particle &particle) {
                            });
 }
 
+ROOT::Math::XYZVector Detector::getPhotonVector(ROOT::Math::XYZVector muonTrack,
+                                                radians<double> angle) {
+
+  auto z = Constants::kParallelComponent;
+  auto y = Constants::kPerpendicularComponent * sin(angle);
+  auto x = Constants::kPerpendicularComponent * cos(angle);
+
+  ROOT::Math::XYZVector rawRotationVector(x.raw(), y.raw(), z.raw());
+
+  ROOT::Math::XYZVector zUnit = muonTrack.Unit();
+  ROOT::Math::XYZVector yUnit = generatePerpendicular(zUnit);
+  ROOT::Math::XYZVector xUnit = zUnit.Cross(yUnit).Unit();
+
+  ROOT::Math::Rotation3D particleTransform(xUnit, yUnit, zUnit);
+
+  return particleTransform * rawRotationVector;
+}
+
 std::vector<Hit> Detector::Run(double noiseRate,
                                const std::vector<Particle> &hits,
                                seconds<double> duration) {
+  std::vector<Hit> omHits;
   for (Particle particle : hits) {
-    for (seconds<double> t = particle.originTime + Constants::kTickLength;
-         t - particle.originTime <=
-         particle.originTime + Constants::kMaxParticleSimulationTime;
-         t += Constants::kTickLength) {
+    std::vector<std::pair<radians<double>, ROOT::Math::XYZVector>> angleMap(
+        Constants::kMuonPhotonAngleCount);
 
-      for (double i = 0.0;
-           i < (Constants::kPhotonEmissionRate / Constants::kTickLength).raw();
-           i++) {
-      }
+    for (int i = 0; i < Constants::kMuonPhotonAngleCount; i++) {
+      radians<double> theta = (double)i * (2.0_rad * std::numbers::pi) /
+                              Constants::kMuonPhotonAngleCount;
+      angleMap[i] = std::pair<radians<double>, ROOT::Math::XYZVector>(
+          theta, getPhotonVector(particle.direction, theta));
     }
+
+    ROOT::TThreadExecutor pool;
+    auto photons = pool.Map(
+        [=, this]() -> Particle {
+          seconds<double> time = generateRandom<seconds<double>>(
+              particle.originTime, particle.endTime);
+          radians<double> angle = generateRandom<radians<double>>(
+              0.0_rad, 2.0_rad * std::numbers::pi);
+
+          auto photonVector = std::lower_bound(
+              angleMap.begin(), angleMap.end(), angle,
+              [](const std::pair<radians<double>, ROOT::Math::XYZVector> &a,
+                 const radians<double> &b) -> bool { return a.first < b; });
+
+          if (photonVector == angleMap.end()) {
+            photonVector = std::next(angleMap.begin(), angleMap.size() - 1);
+          }
+
+          return {
+              .direction = (*photonVector).second,
+              .origin = particle.origin + time.raw() * particle.direction,
+              .originTime = time,
+              .endTime = time + 1_s, // Doesn't matter for photons, we assume
+                                     // they exist forever
+          };
+        },
+        Constants::kPhotonEmissionRate *(particle.endTime -
+                                         particle.originTime));
+
+    std::cout << "Calculating " << photons.size() << " photons." << std::endl;
+
+    pool.Foreach(
+        [&, this](const Particle &photon) -> void {
+          if (!intersectsDetectorSpace(photon)) {
+            return;
+          }
+
+		  std::optional<Hit> hit = GetHit(photon);
+
+          if (hit) {
+            m_particleGenLock.lock();
+
+            omHits.push_back(hit.value());
+
+            m_particleGenLock.unlock();
+          }
+        },
+        photons);
   }
+
+  return omHits;
 }
 
-ROOT::Math::XYZVector getPhotonVector(ROOT::Math::XYZVector muonTrack,
-                                      radians<double> angle) {
+bool Detector::intersectsDetectorSpace(const Particle &particle) const {
+  seconds<double> xEnterance1 =
+      (-particle.origin.X() * 1.0_m) / (particle.direction.X() * 1.0_mps);
 
-  ROOT::Math::XYZVector zUnit =
-      muonTrack.Unit(); // Rotation3d will place the direction of the muon in
-                        // the positive z axis
+  seconds<double> xEnterance2 =
+      (m_detectorsX * Constants::kOpticalModuleSpacing -
+       (particle.origin.X() * 1.0_m)) /
+      (particle.direction.X() * 1.0_mps);
 
-  ROOT::Math::XYVector xUnit2d(1.0, 0.0);
+  seconds<double> xEnterance = std::min(xEnterance1, xEnterance2);
+  seconds<double> xExit = std::max(xEnterance1, xEnterance2);
+
+  seconds<double> yEnterance1 =
+      (-particle.origin.Y() * 1.0_m) / (particle.direction.Y() * 1.0_mps);
+
+  seconds<double> yEnterance2 =
+      (m_detectorsY * Constants::kOpticalModuleSpacing -
+       (particle.origin.Y() * 1.0_m)) /
+      (particle.direction.Y() * 1.0_mps);
+
+  seconds<double> yEnterence = std::min(yEnterance1, yEnterance2);
+  seconds<double> yExit = std::max(yEnterance1, yEnterance2);
+
+  seconds<double> zEnterance1 =
+      (-particle.origin.Z() * 1.0_m) / (particle.direction.Z() * 1.0_mps);
+
+  seconds<double> zEnterance2 =
+      (m_detectorsZ * Constants::kOpticalModuleSpacing -
+       (particle.origin.Z() * 1.0_m)) /
+      (particle.direction.Z() * 1.0_mps);
+
+  seconds<double> zEnterance = std::min(zEnterance1, zEnterance2);
+  seconds<double> zExit = std::max(zEnterance1, zEnterance2);
+
+  seconds<double> enterance = std::max({xEnterance, yEnterence, zEnterance});
+
+  seconds<double> exit = std::min({xExit, yExit, zExit});
+
+  return exit >= enterance && exit >= 0_s;
+}
+
+template <typename Unit> Unit Detector::generateRandom(Unit min, Unit max) {
+  std::uniform_real_distribution<double> dist((double)min, (double)max);
+
+  return dist(m_randomGenerator) * Unit(1.0);
 }

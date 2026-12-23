@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <random>
 #include <vector>
 
 #include "Math/GenVector/Cartesian3D.h"
@@ -43,6 +44,7 @@ typedef struct {
 
   ROOT::Math::XYZPoint origin;
   seconds<double> originTime;
+  seconds<double> endTime;
 } Particle;
 
 typedef struct {
@@ -70,8 +72,13 @@ private:
   OpticalModulePlane getPlane(Axis axis, int index);
 
   // Returns a vector at 43deg up from the track with an azimuth of angle
-  ROOT::Math::XYZVector getPhotonVector(ROOT::Math::XYZVector muonTrack,
-                                        radians<double> angle);
+  static ROOT::Math::XYZVector getPhotonVector(ROOT::Math::XYZVector muonTrack,
+                                               radians<double> angle);
+  
+  bool intersectsDetectorSpace(const Particle& particle) const;
+
+  template<typename Unit>
+  Unit generateRandom(Unit min, Unit max);
 
   size_t m_detectorsX;
   size_t m_detectorsY;
@@ -79,4 +86,14 @@ private:
 
   std::vector<OpticalModule> m_modules;
   seconds<double> duration;
+
+  static constexpr auto m_angleCmpFunc =
+      [](const std::pair<radians<double>, ROOT::Math::XYZVector> &first,
+         const std::pair<radians<double>, ROOT::Math::XYZVector> &second)
+      -> bool { return first.first < second.first; };
+
+  std::random_device m_randomDevice;
+  std::minstd_rand m_randomGenerator;
+
+  std::mutex m_particleGenLock;
 };
